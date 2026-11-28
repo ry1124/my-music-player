@@ -699,7 +699,7 @@ async function migrateSyncedLyrics() {
     fixed++;
   }
   isMigratingSyncedLyrics = false;
-  if (fixed > 0 && currentTrack) { lastActiveLyricIdx = -1; updateLyricsPane(); }
+  if (fixed > 0 && currentTrack) { refreshLyricsView(); }
 }
 
 function importLyricsForTrack(track) {
@@ -718,7 +718,7 @@ function importLyricsForTrack(track) {
     }
     await DB.updateTrack(track);
     dialogAlert(`「${track.title}」に歌詞を読み込みました${track.syncedLyrics ? '(曲に合わせて動きます)' : ''}`);
-    if (currentTrack && currentTrack.id === track.id) { lastActiveLyricIdx = -1; updateLyricsPane(); }
+    if (currentTrack && currentTrack.id === track.id) { refreshLyricsView(); }
   };
   input.click();
 }
@@ -805,7 +805,7 @@ async function handleLyricsFilesSelected(fileList) {
       unmatchedNames.push(file.name);
     }
   }
-  if (currentTrack) { lastActiveLyricIdx = -1; updateLyricsPane(); }
+  if (currentTrack) { refreshLyricsView(); }
   const unmatchedText = unmatchedNames.length > 0
     ? `\n\n曲名が一致せず未適用(${unmatchedNames.length}件):\n` + unmatchedNames.slice(0, 10).join('\n') + (unmatchedNames.length > 10 ? '\n...' : '')
     : '';
@@ -1081,7 +1081,7 @@ async function autoFetchLyrics() {
 
   isAutoFetchingLyrics = false;
   progressEl.classList.add('hidden');
-  if (currentTrack) { lastActiveLyricIdx = -1; updateLyricsPane(); }
+  if (currentTrack) { refreshLyricsView(); }
   dialogAlert(`歌詞自動検索完了: ${found}曲ヒット(うち${syncedCount}曲は曲に合わせて動きます) / 見つからず${notFound}曲 / エラー${errorCount}件`);
 }
 
@@ -2414,7 +2414,7 @@ async function estimateSilenceOffset(track) {
   if (!dialogConfirm(`曲の頭の無音: 約${silence.toFixed(1)}秒 / 歌詞の1行目: ${firstLine.time.toFixed(1)}秒\n\n「ずれ」を ${cur.toFixed(1)}秒 → ${newOffset.toFixed(1)}秒 に変更します。よろしいですか?\n(あくまで目安です)`)) return;
   track.lyricOffset = newOffset;
   await DB.updateTrack(track);
-  if (currentTrack && currentTrack.id === track.id) { lastActiveLyricIdx = -1; updateLyricsPane(); }
+  if (currentTrack && currentTrack.id === track.id) { refreshLyricsView(); }
   dialogAlert('ずれを調整しました');
 }
 
@@ -2461,7 +2461,7 @@ async function estimateLyricTiming(track) {
   track.lyrics = lines.join('\n');
   track.lyricOffset = 0;
   await DB.updateTrack(track);
-  if (currentTrack && currentTrack.id === track.id) { lastActiveLyricIdx = -1; updateLyricsPane(); }
+  if (currentTrack && currentTrack.id === track.id) { refreshLyricsView(); }
   dialogAlert('歌詞のタイミングを推定しました(あくまで目安です)。');
 }
 
@@ -2469,7 +2469,7 @@ async function estimateLyricTiming(track) {
 async function refetchLyrics(track) {
   try {
     const result = await applyLyricsFromNet(track);
-    if (currentTrack && currentTrack.id === track.id) { lastActiveLyricIdx = -1; updateLyricsPane(); }
+    if (currentTrack && currentTrack.id === track.id) { refreshLyricsView(); }
     if (result === 'synced') dialogAlert('曲の長さに合う歌詞が見つかりました。曲に合わせて動きます。');
     else if (result === 'plain') dialogAlert('この曲の長さに合う「時刻付き」の歌詞は見つからず、文字だけの歌詞を登録しました(曲に合わせては動きません)。');
     else dialogAlert('この曲の歌詞は見つかりませんでした。');
@@ -4122,6 +4122,7 @@ function updateNowPlayingUI() {
   document.getElementById('np-lyrics').classList.toggle('hidden', !hasLyrics);
   document.getElementById('btn-lyrics-expand').classList.toggle('hidden', !hasLyrics);
   if (!hasLyrics) setLyricsExpanded(false); // 歌詞が無い曲に切り替わったら、拡大表示も解除する
+  lyricsHiddenByUser = false;
   lastActiveLyricIdx = -1;
   updateLyricsPane();
 }
@@ -4375,12 +4376,28 @@ function formatTime(sec) {
 
 // ===== 歌詞 =====
 let lastActiveLyricIdx = -1;
+let lyricsHiddenByUser = false; // 今の曲で、歌詞ボタンを押して歌詞を隠した
+
+// 歌詞を読み込んだ・検索した・直したあとに呼ぶ。歌詞の無かった曲に歌詞が入ったら、歌詞欄を開く
+// (自分で隠したときは開かない)
+function refreshLyricsView() {
+  if (!currentTrack) return;
+  const pane = document.getElementById('np-lyrics');
+  const hasLyrics = !!(currentTrack.lyrics || (currentTrack.syncedLyrics && currentTrack.syncedLyrics.length > 0));
+  if (hasLyrics && pane.classList.contains('hidden') && !lyricsHiddenByUser) {
+    pane.classList.remove('hidden');
+    document.getElementById('btn-lyrics-expand').classList.remove('hidden');
+  }
+  lastActiveLyricIdx = -1;
+  updateLyricsPane();
+}
 
 function toggleLyrics() {
   const pane = document.getElementById('np-lyrics');
   pane.classList.toggle('hidden');
   const hidden = pane.classList.contains('hidden');
   document.getElementById('btn-lyrics-expand').classList.toggle('hidden', hidden);
+  lyricsHiddenByUser = hidden;
   if (hidden) {
     setLyricsExpanded(false);
     repaintArtwork();
