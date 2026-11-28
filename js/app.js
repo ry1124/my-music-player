@@ -1976,6 +1976,9 @@ function indexAtOffset(offsets, y) {
   return lo;
 }
 
+// 描画済みの行は作り直さず、範囲から外れた行を消して足りない行だけを足す。行は箱(v.top)の中に、
+// 計算した位置へ固定で置くので、行を足し引きしても一覧の高さ・ほかの行の位置は変わらない。
+// (行を全部消して作り直したり、上の余白の高さを変えたりすると、iPhoneでは指で弾いたあとのスクロールが止まる・ガクつく)
 function updateVirtualWindow(listEl, force) {
   const v = listEl._v;
   if (!v || listEl.getClientRects().length === 0) return; // 表示されていない一覧は更新しない
@@ -1986,16 +1989,26 @@ function updateVirtualWindow(listEl, force) {
   const relBottom = relTop + view.clientHeight;
   const n = v.list.length;
   const offsets = v.offsets;
-  const needStart = indexAtOffset(offsets, relTop);
-  const needEnd = Math.min(n, indexAtOffset(offsets, relBottom) + 1);
-  // 必要な範囲が、描画済みの範囲(の内側に余裕を持たせた範囲)に収まっていれば、何もしない
-  if (!force && v.start >= 0 && v.start <= Math.max(0, needStart - Math.ceil(V_BUFFER / 3)) && v.end >= Math.min(n, needEnd + Math.ceil(V_BUFFER / 3))) return;
-  const start = Math.max(0, needStart - V_BUFFER);
-  const end = Math.min(n, needEnd + V_BUFFER);
-  while (v.top.nextSibling && v.top.nextSibling !== v.bottom) v.top.nextSibling.remove();
-  v.bottom.insertAdjacentHTML('beforebegin', v.list.slice(start, end).map(v.rowFn).join(''));
-  v.top.style.height = `${offsets[start]}px`;
-  v.bottom.style.height = `${offsets[n] - offsets[end]}px`;
+  const start = Math.max(0, indexAtOffset(offsets, relTop) - V_BUFFER);
+  const end = Math.min(n, indexAtOffset(offsets, relBottom) + 1 + V_BUFFER);
+  if (force) { v.rows.forEach(el => el.remove()); v.rows.clear(); } // 行の中身(再生中・お気に入りなど)を新しくする
+  else if (start === v.start && end === v.end) return;
+  v.rows.forEach((el, i) => { if (i < start || i >= end) { el.remove(); v.rows.delete(i); } });
+  const missing = [];
+  for (let i = start; i < end; i++) if (!v.rows.has(i)) missing.push(i);
+  if (missing.length > 0) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = missing.map(i => v.rowFn(v.list[i])).join('');
+    const frag = document.createDocumentFragment();
+    [...tpl.content.children].forEach((el, k) => {
+      const i = missing[k];
+      el.classList.add('v-row');
+      el.style.top = `${offsets[i]}px`;
+      v.rows.set(i, el);
+      frag.appendChild(el);
+    });
+    v.top.appendChild(frag);
+  }
   v.start = start;
   v.end = end;
 }
@@ -2004,11 +2017,12 @@ function updateVirtualWindow(listEl, force) {
 function renderVirtualList(listEl, list, rowFn, heightFn) {
   const rf = rowFn || listEl._rowFn || trackItemHTML;
   const hf = heightFn || (() => ROW_H);
-  const top = document.createElement('li');
-  const bottom = document.createElement('li');
-  top.className = bottom.className = 'v-spacer';
-  listEl.append(top, bottom);
-  listEl._v = { list, top, bottom, start: -1, end: -1, rowFn: rf, offsets: buildRowOffsets(list, hf) };
+  const offsets = buildRowOffsets(list, hf);
+  const top = document.createElement('li'); // 全行ぶんの高さを持つ箱。行はこの中に位置を決めて置く
+  top.className = 'v-spacer v-box';
+  top.style.height = `${offsets[list.length]}px`;
+  listEl.append(top);
+  listEl._v = { list, top, rows: new Map(), start: -1, end: -1, rowFn: rf, offsets };
   const view = listEl.closest('.view');
   if (view && !view._vScrollBound) {
     view._vScrollBound = true;

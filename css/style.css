@@ -420,6 +420,8 @@ body.select-mode-active #view-library { bottom: calc(116px + var(--safe-bottom))
 .track-list .track-item { height: 63px; }
 .play-row { height: 64px; padding-top: 8px; padding-bottom: 12px; }
 .v-spacer { list-style: none; margin: 0; padding: 0; border: 0; }
+.v-box { position: relative; }
+.v-box > .v-row { position: absolute; left: 0; right: 0; list-style: none; } /* 仮想スクロールの行: 箱の中の決まった位置に置く */
 
 /* あ・か・さ…の見出し行(本物のApple Musicと同じく、曲の間に実際の行として挟む) */
 .section-header-row {
