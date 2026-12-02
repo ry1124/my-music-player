@@ -115,6 +115,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   tracks = await DB.getAllTracks();
   (await DB.getAllThumbs()).forEach((blob, id) => thumbMap.set(id, blob));
   playlists = await DB.getAllPlaylists();
+  migrateBucketNames(); // 「Jpop」「JPOP」などの書き方の違いを「J-Pop」にそろえる(一覧を作る前に)
   renderTrackList();
   renderPlaylistList();
   setTimeout(migrateThumbs, 1500); // 起動が落ち着いてから、足りないサムネイルを裏で作る
@@ -504,9 +505,9 @@ async function importOneFile(file, sourceKey, orderHint) {
   const track = {
     title: (tags.title && tags.title.trim()) || (hasArtistTag ? file.name.replace(/\.[^/.]+$/, '') : fromName.title),
     artist: (hasArtistTag && tags.artist.trim()) || fromName.artist || UNKNOWN_ARTIST,
-    album: (tags.album && tags.album.trim()) || '',
+    album: unifyBucketName((tags.album && tags.album.trim()) || ''),
     year: extractYear(tags),
-    genre: extractGenre(tags),
+    genre: unifyBucketName(extractGenre(tags)),
     titleSort: extractSortName(tags, 'TSOT', 'TST'),
     artistSort: extractSortName(tags, 'TSOP', 'TSP'),
     albumSort: extractSortName(tags, 'TSOA', 'TSA'),
@@ -680,6 +681,29 @@ function applyLyricsText(track, text) {
   track.lyrics = synced.length > 0
     ? synced.map(l => l.text).filter(Boolean).join('\n')
     : stripLrcTimestamps(text);
+}
+
+// ジャンル・アルバム名の書き方の違い(Jpop / JPOP / J-POP、Kpop / K-Pop など)を、ひとつの表記にそろえる
+function unifyBucketName(name) {
+  if (!name) return name;
+  const n = name.normalize('NFKC').trim().toLowerCase();
+  if (/^j[-\s]?pop$/.test(n)) return 'J-Pop';
+  if (/^k[-\s]?pop$/.test(n)) return 'K-POP';
+  return name;
+}
+// 以前に取り込んだ曲の書き方の違いを、起動時にそろえる(パソコン側のファイルを直しても、アプリの中は取り込み時のまま残るため)
+function migrateBucketNames() {
+  let fixed = 0;
+  for (const t of tracks) {
+    const genre = unifyBucketName(t.genre);
+    const album = unifyBucketName(t.album);
+    if (genre === t.genre && album === t.album) continue;
+    t.genre = genre;
+    t.album = album;
+    DB.updateTrack(t);
+    fixed++;
+  }
+  if (fixed > 0) markLibraryChanged();
 }
 
 // 以前の取り込みでは、ファイルに時刻付き(LRC形式)で歌詞が入っていても、文字だけの歌詞として保存していた
@@ -2206,7 +2230,7 @@ async function bulkEditSelected() {
   if (!dialogConfirm(`${ids.length}曲の${label}を「${value || '(空)'}」に変更します。よろしいですか?`)) return;
   const selected = ids.map(id => tracks.find(t => t.id === id)).filter(Boolean);
   for (const t of selected) {
-    t[field] = value;
+    t[field] = (field === 'genre' || field === 'album') ? unifyBucketName(value) : value;
     if (field === 'artist') {
       if (!t.artist) t.artist = UNKNOWN_ARTIST;
       t.artistSort = ''; // 名前が変わったので、古い読み(ふりがな)は捨てる
@@ -3927,6 +3951,8 @@ async function saveEditTrack() {
   const year = val('edit-year').normalize('NFKC');
   if (year && !/^\d{4}$/.test(year)) { dialogAlert('年は、西暦4けたの数字で入力してください(例: 2005)'); return; }
   EDIT_FIELDS.forEach(([key, id]) => { track[key] = key === 'year' ? year : val(id); });
+  track.genre = unifyBucketName(track.genre);
+  track.album = unifyBucketName(track.album);
   if (!track.artist) track.artist = UNKNOWN_ARTIST;
   track.readingsScanned = true; // 読みは自分で決めたので、ファイルのタグで上書きしない
   await applyEditArtworkChange(track);
