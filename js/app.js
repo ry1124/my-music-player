@@ -689,6 +689,7 @@ function unifyBucketName(name) {
   const n = name.normalize('NFKC').trim().toLowerCase();
   if (/^j[-\s]?pop$/.test(n)) return 'J-Pop';
   if (/^k[-\s]?pop$/.test(n)) return 'K-POP';
+  if (n === 'pop') return '洋楽'; // ジャンル「Pop」は洋楽にまとめる
   return name;
 }
 // 以前に取り込んだ曲の書き方の違いを、起動時にそろえる(パソコン側のファイルを直しても、アプリの中は取り込み時のまま残るため)
